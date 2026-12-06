@@ -1,0 +1,21 @@
+{
+  "name": "minilb",
+  "version": "1.0.0",
+  "description": "A reverse proxy and load balancer built from scratch — round-robin, weighted, least-connections, ip-hash, with active and passive health checks. Zero dependencies.",
+  "type": "module",
+  "bin": { "minilb": "bin/minilb.js" },
+  "exports": {
+    ".": "./lib/index.js",
+    "./balancer": "./lib/balancer.js",
+    "./health": "./lib/health.js",
+    "./proxy": "./lib/proxy.js"
+  },
+  "files": ["lib", "bin", "LICENSE", "README.md"],
+  "scripts": { "test": "node --test" },
+  "keywords": ["load-balancer", "reverse-proxy", "round-robin", "health-check", "proxy", "least-connections", "from-scratch", "zero-dependencies", "networking"],
+  "license": "MIT",
+  "author": "Luca",
+  "repository": { "type": "git", "url": "https://github.com/velutinous/minilb.git" },
+  "homepage": "https://velutinous.github.io/minilb/demo/",
+  "engines": { "node": ">=20" }
+}

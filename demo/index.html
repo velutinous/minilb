@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minilb demo — watch a load balancer route traffic</title>
+<meta name="description" content="A live load-balancer visualizer: pick a strategy, send traffic, and watch requests spread across backends — then kill one and see the health checks reroute. Powered by the same from-scratch balancer the proxy runs.">
+<meta property="og:title" content="minilb: watch a load balancer route traffic">
+<meta property="og:description" content="Pick a strategy, send traffic, kill a backend, and watch the health checks reroute — the real balancing logic, live in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://velutinous.github.io/minilb/social.png">
+<meta property="og:url" content="https://velutinous.github.io/minilb/demo/">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --bg:#0e0e14; --fg:#f4f4f6; --muted:#9a9aa8; --card:#15151d; --line:#2a2a3a; --purple:#7F5AF0; --green:#2CB67D; --red:#E5484D; --amber:#E0A458; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background-image:radial-gradient(60rem 40rem at 8% -10%, rgba(127,90,240,.18), transparent 60%), radial-gradient(60rem 40rem at 112% 8%, rgba(44,182,125,.14), transparent 55%); }
+  .wrap { max-width:1000px; margin:0 auto; padding:52px 22px 80px; }
+  h1 { font-size:clamp(29px,5vw,45px); font-weight:800; letter-spacing:-1.3px; margin:0 0 14px; }
+  h1 .g { background:linear-gradient(100deg,var(--purple),var(--green)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lede { color:var(--muted); font-size:18px; max-width:72ch; margin:0 0 26px; }
+  .lede a { color:var(--purple); }
+  .controls { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:22px; }
+  label.ctl { font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); display:flex; flex-direction:column; gap:6px; }
+  select, button, input[type=range] { font:15px system-ui,sans-serif; border-radius:10px; border:1px solid var(--line); background:#0b0b11; color:var(--fg); padding:10px 13px; }
+  select, input[type=range] { cursor:pointer; }
+  button { background:var(--purple); color:#fff; font-weight:700; border:none; cursor:pointer; }
+  button.ghost { background:#0b0b11; color:var(--fg); border:1px solid var(--line); font-weight:600; }
+  .lb { display:flex; align-items:center; gap:10px; margin-bottom:8px; color:var(--muted); font:13px ui-monospace,Menlo,monospace; }
+  .lbbadge { background:linear-gradient(100deg,var(--purple),var(--green)); color:#fff; font-weight:700; border-radius:8px; padding:5px 11px; letter-spacing:.03em; }
+  .pool { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin-top:16px; }
+  .node { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; position:relative; transition:opacity .25s, border-color .25s; }
+  .node.down { opacity:.45; border-color:var(--red); }
+  .node .name { font:13px ui-monospace,Menlo,monospace; color:#e8e8ef; display:flex; justify-content:space-between; align-items:center; }
+  .node .st { font-size:11px; font-weight:700; letter-spacing:.06em; padding:2px 7px; border-radius:20px; }
+  .st.up { color:var(--green); background:rgba(44,182,125,.14); } .st.down { color:var(--red); background:rgba(229,72,77,.14); }
+  .node .w { color:var(--muted); font:11px ui-monospace,monospace; margin-top:3px; }
+  .bar { height:8px; background:#0b0b11; border-radius:6px; overflow:hidden; margin:12px 0 6px; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,var(--purple),var(--green)); width:0; transition:width .2s; }
+  .counts { display:flex; justify-content:space-between; font:12px ui-monospace,Menlo,monospace; color:var(--muted); }
+  .counts b { color:#e8e8ef; font-weight:600; }
+  .counts .act { color:var(--amber); }
+  .node button.kill { margin-top:11px; width:100%; font-size:12px; padding:7px; }
+  .hint { color:var(--muted); font-size:13px; margin:18px 2px 0; }
+  footer { color:var(--muted); font-size:14px; margin-top:34px; text-align:center; }
+  footer a { color:var(--purple); }
+  code { background:#0b0b11; border:1px solid var(--line); border-radius:5px; padding:1px 6px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Watch a load balancer <span class="g">route traffic</span></h1>
+  <p class="lede">Pick a strategy and send a stream of requests. Each one is routed by the same <a href="https://github.com/velutinous/minilb">minilb</a> balancer the real proxy uses, running here in your browser. <strong>Kill a backend</strong> and watch the health checks notice and reroute around it — then bring it back.</p>
+
+  <div class="controls">
+    <label class="ctl">Strategy
+      <select id="strategy">
+        <option value="round-robin">round-robin</option>
+        <option value="weighted">weighted</option>
+        <option value="least-conn">least-conn</option>
+        <option value="random">random</option>
+        <option value="weighted-random">weighted-random</option>
+        <option value="ip-hash">ip-hash</option>
+      </select>
+    </label>
+    <label class="ctl">Request rate
+      <input type="range" id="rate" min="1" max="40" value="14">
+    </label>
+    <button id="toggle">Pause</button>
+    <button class="ghost" id="reset">Reset counts</button>
+  </div>
+
+  <div class="lb"><span class="lbbadge">minilb</span> <span id="status">routing…</span></div>
+  <div class="pool" id="pool"></div>
+
+  <p class="hint">The bars show the share of traffic each backend has served. <code>weighted</code> sends <code>b2</code> (weight 3) more; <code>least-conn</code> favours whoever has the fewest in-flight; <code>ip-hash</code> pins each simulated client IP to one backend. Killing a backend takes two failed health probes to eject (hysteresis), and one success to restore.</p>
+
+  <footer>Powered by <a href="https://github.com/velutinous/minilb">minilb</a>. The balancing strategies and the health checker here are the exact <code>lib/</code> modules the Node tests verify.</footer>
+</div>
+
+<script type="module">
+  import { Pool } from "../lib/balancer.js";
+  import { HealthChecker } from "../lib/health.js";
+
+  const defs = [
+    { url: "http://b0", weight: 1 },
+    { url: "http://b1", weight: 1 },
+    { url: "http://b2", weight: 3 },
+    { url: "http://b3", weight: 1 },
+  ];
+  let pool = new Pool(defs, { strategy: "round-robin" });
+  // Health checker whose "probe" just reads a _killed flag we toggle from the UI.
+  const hc = new HealthChecker(pool, {
+    fall: 2, rise: 1,
+    probe: (b) => Promise.resolve(!b._killed),
+    onChange: () => render(),
+  });
+  setInterval(() => hc.checkOnce(), 700); // probe cadence
+
+  const $ = (id) => document.getElementById(id);
+  const poolEl = $("pool");
+  let running = true;
+  const ips = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "203.0.113.9", "198.51.100.4"];
+
+  function buildCards() {
+    poolEl.innerHTML = "";
+    for (const b of pool.backends) {
+      const el = document.createElement("div");
+      el.className = "node"; el.dataset.id = b.id;
+      el.innerHTML = `
+        <div class="name"><span>${b.url}</span><span class="st up">UP</span></div>
+        <div class="w">weight ${b.weight}</div>
+        <div class="bar"><i></i></div>
+        <div class="counts"><span class="act">active 0</span><span>served <b>0</b></span></div>
+        <button class="kill ghost">Kill</button>`;
+      el.querySelector(".kill").addEventListener("click", () => {
+        b._killed = !b._killed;
+        el.querySelector(".kill").textContent = b._killed ? "Revive" : "Kill";
+      });
+      poolEl.appendChild(el);
+    }
+  }
+
+  function render() {
+    const total = pool.backends.reduce((s, b) => s + b.served, 0) || 1;
+    for (const b of pool.backends) {
+      const el = poolEl.querySelector(`[data-id="${b.id}"]`);
+      if (!el) continue;
+      el.classList.toggle("down", !b.up);
+      const st = el.querySelector(".st");
+      st.textContent = b.up ? "UP" : "DOWN"; st.className = "st " + (b.up ? "up" : "down");
+      el.querySelector(".bar > i").style.width = (100 * b.served / total) + "%";
+      el.querySelector(".act").textContent = "active " + b.active;
+      el.querySelector(".counts b").textContent = b.served;
+    }
+    const up = pool.healthy().length;
+    $("status").textContent = up ? `${up}/${pool.backends.length} backends up · ${pool.strategy}` : "all backends down — 502";
+  }
+
+  // Emit one simulated request: pick a backend, hold it "active" for a bit.
+  function tick() {
+    if (!running) return;
+    const ip = ips[(Math.random() * ips.length) | 0];
+    const b = pool.pick({ clientIp: ip });
+    if (b) {
+      pool.acquire(b);
+      setTimeout(() => { pool.release(b); render(); }, 250 + Math.random() * 900);
+    }
+    render();
+  }
+
+  let timer = null;
+  function schedule() { clearInterval(timer); timer = setInterval(tick, 1000 / Number($("rate").value)); }
+
+  $("strategy").addEventListener("change", (e) => {
+    const killed = new Map(pool.backends.map((b) => [b.url, b._killed]));
+    pool = new Pool(defs, { strategy: e.target.value });
+    for (const b of pool.backends) { b._killed = killed.get(b.url) || false; if (b._killed) b.up = false; }
+    hc.pool = pool;
+    buildCards();
+    for (const b of pool.backends) { const el = poolEl.querySelector(`[data-id="${b.id}"]`); if (b._killed) el.querySelector(".kill").textContent = "Revive"; }
+    render();
+  });
+  $("rate").addEventListener("input", schedule);
+  $("toggle").addEventListener("click", () => { running = !running; $("toggle").textContent = running ? "Pause" : "Resume"; });
+  $("reset").addEventListener("click", () => { for (const b of pool.backends) { b.served = 0; b.active = 0; } render(); });
+
+  buildCards(); render(); schedule();
+</script>
+</body>
+</html>
